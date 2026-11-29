@@ -19,14 +19,15 @@ import java.security.SecureRandom
  * Unofficial: endpoints and client ID are Claude Code's and may change.
  */
 object Auth {
-    private const val AUTHORIZE_URL = "https://claude.ai/oauth/authorize"
+    // Matches Claude Code 2.1.332 (CLAUDE_AI_AUTHORIZE_URL); the old claude.ai/oauth/authorize is rejected.
+    private const val AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
     private const val TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
     private const val REDIRECT_URI = "https://platform.claude.com/oauth/code/callback"
     private const val CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e" // Claude Code's public client
-    // Must match Claude Code's scope set exactly; the authorize page rejects a narrower one
+    // Claude Code 2.1.332's scope set, in its order. The authorize page rejects other sets
     // ("invalid request format"). Only user:profile is actually used (for the usage endpoint).
-    private const val SCOPES =
-        "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+    private const val SCOPES = "org:create_api_key user:profile user:inference user:sessions:claude_code " +
+        "user:mcp_servers user:file_upload user:plugins user:privacy_consents:write"
     private const val EARLY_MS = 2 * 60_000L
 
     private val lock = Mutex()
@@ -67,7 +68,7 @@ object Auth {
     /** Opens the browser to sign in. Returns the state, used to recognize the copied code. */
     fun startSignIn(c: Context): String {
         val verifier = randomUrlSafe(32)
-        val state = randomUrlSafe(16)
+        val state = randomUrlSafe(32) // 43 chars, same as Claude Code
         prefs(c).edit().putString("pkce_verifier", verifier).putString("pkce_state", state).commit()
 
         val url = Uri.parse(AUTHORIZE_URL).buildUpon()
