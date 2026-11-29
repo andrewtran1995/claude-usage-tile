@@ -5,9 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
-/** Fetches usage on demand and caches the last result. Nothing runs in the background. */
+/** Fetches usage on demand and caches the last result. Nothing polls in the background. */
 object UsageRepo {
-    /** Process-wide scope so a refresh finishes even if the tile unbinds mid-request. */
+    /** Process-wide scope so a refresh finishes even if the tile or a receiver goes away. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
@@ -19,8 +19,9 @@ object UsageRepo {
         val fiveReset: String?,
         val sevenPct: Float?,
         val sevenReset: String?,
-        val updatedAt: Long,   // last SUCCESSFUL fetch, 0 = never
-        val status: String     // last error, "" when fine
+        val updatedAt: Long,      // last SUCCESSFUL fetch, 0 = never
+        val lastAttemptAt: Long,  // last attempt of any kind (rate-limits auto triggers)
+        val status: String        // last error, "" when fine
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences("usage", Context.MODE_PRIVATE)
@@ -33,20 +34,37 @@ object UsageRepo {
             sevenPct = p.getFloat("seven_pct", -1f).takeIf { it >= 0f },
             sevenReset = p.getString("seven_reset", null),
             updatedAt = p.getLong("updated_at", 0L),
+            lastAttemptAt = p.getLong("last_attempt_at", 0L),
             status = p.getString("status", "").orEmpty()
         )
     }
 
-    /** Sets [refreshing] before its first suspension point, so callers can render "Updating…". */
-    suspend fun refresh(c: Context) {
-        if (refreshing) return
+    /**
+     * Refresh, then update every surface (tile, notification, reset alarm) and log the outcome.
+     * Sets [refreshing] before its first suspension point, so callers can render "Updating…".
+     */
+    suspend fun refreshAndPublish(c: Context, source: String) {
+        val app = c.applicationContext
+        if (refreshing) {
+            EventLog.add(app, source, "skipped: already refreshing")
+            return
+        }
         refreshing = true
-        try {
-            val problem = fetchAndStore(c)
-            prefs(c).edit().putString("status", problem ?: "").apply()
+        UsageTileService.requestUpdate(app)
+        val problem = try {
+            prefs(app).edit().putLong("last_attempt_at", System.currentTimeMillis()).apply()
+            fetchAndStore(app).also { prefs(app).edit().putString("status", it ?: "").apply() }
         } finally {
             refreshing = false
         }
+        val s = load(app)
+        EventLog.add(
+            app, source,
+            problem?.let { "failed: $it" } ?: "refreshed: 5h ${Format.pct(s.fivePct)}, 7d ${Format.pct(s.sevenPct)}"
+        )
+        Notifier.update(app)
+        ResetAlarm.schedule(app)
+        UsageTileService.requestUpdate(app)
     }
 
     /** Null on success, else a short reason. The last good numbers are kept on failure. */

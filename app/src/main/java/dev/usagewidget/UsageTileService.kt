@@ -7,18 +7,21 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import kotlinx.coroutines.launch
 
 /**
  * Quick Settings tile.
  *   title:    "5h 42% · 7d 18%"
  *   subtitle: "Updated 10:32 AM"  (or "10:32 AM · reason" after a failed refresh)
- * Tap = refresh. Long-press = open the app (via QS_TILE_PREFERENCES in the manifest).
+ * Tap = refresh. Long-press = open the app. Shade opening = optional auto-refresh trigger.
  */
 class UsageTileService : TileService() {
 
     override fun onStartListening() {
         render()
+        // Called whenever the tile becomes visible, i.e. when you open the shade.
+        if (Prefs.bool(this, Prefs.SHADE)) {
+            Triggers.auto(this, "shade opened", Prefs.int(this, Prefs.SHADE_AGE))
+        }
     }
 
     override fun onClick() {
@@ -26,15 +29,8 @@ class UsageTileService : TileService() {
             openApp()
             return
         }
-        if (UsageRepo.refreshing) return
-        val app = applicationContext
-        // Main.immediate: runs synchronously up to the first suspension, so `refreshing`
-        // is already true when render() below runs.
-        UsageRepo.scope.launch {
-            UsageRepo.refresh(app)
-            render()
-            requestUpdate(app)
-        }
+        // Manual refresh; refreshAndPublish re-renders the tile when it starts and ends.
+        Triggers.manual(this, "tile tap")
         render()
     }
 
@@ -70,7 +66,7 @@ class UsageTileService : TileService() {
     companion object {
         /** Ask the system to re-bind the tile so it re-renders with fresh data. */
         fun requestUpdate(c: Context) {
-            requestListeningState(c, ComponentName(c, UsageTileService::class.java))
+            runCatching { requestListeningState(c, ComponentName(c, UsageTileService::class.java)) }
         }
     }
 }

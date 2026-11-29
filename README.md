@@ -1,4 +1,4 @@
-# Claude Usage tile (Android Quick Settings)
+# Claude Usage (Android: Quick Settings tile + notification)
 
 A Quick Settings tile in the pull-down shade:
 
@@ -7,6 +7,22 @@ A Quick Settings tile in the pull-down shade:
   and shows `10:32 AM · reason`.
 - **Tap:** refresh now. Nothing runs in the background.
 - **Long-press:** opens the app, which shows reset times and has sign-in/sign-out.
+
+## Notification
+Off / Smart / Always. Smart shows a silent notification only when 5h or weekly usage is at or
+above a threshold (default 70%), or when you're on pace to hit a limit before it resets. It has
+both bars, reset times, a pace warning, and a Refresh button. Optionally the status-bar icon is
+the 5h percentage.
+
+## Auto-refresh triggers (all optional, none poll)
+- **Shade opened:** the tile's onStartListening fires when the panel opens; refreshes if the
+  last try is older than N min.
+- **Limit reset:** one inexact, non-waking alarm just after the next reset.
+- **Unlock:** USER_PRESENT; only works while the app's process is alive.
+- **Claude-use gate:** auto triggers only run if the Claude app was in the foreground within
+  N min (needs Usage Access).
+
+The app's Trigger log shows each trigger and whether it refreshed or why it skipped.
 
 ## Build
 1. Open this folder in Android Studio and let it sync (Gradle 8.9 is set in the wrapper

@@ -2,7 +2,6 @@ package dev.usagewidget
 
 import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -21,14 +20,12 @@ object Format {
         return if (status.isEmpty()) "Updated $stamp" else "$stamp · $status"
     }
 
-    /** Absolute reset time ("3:15 PM" or "Thu 9:00 AM"), so it stays right between refreshes. */
-    fun reset(iso: String?): String {
-        if (iso == null) return ""
-        return try {
-            val t = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
-            if (t.toLocalDate() == LocalDate.now()) t.format(time) else t.format(dayTime)
-        } catch (e: Exception) {
-            ""
-        }
+    /** "3:15 PM" today, otherwise "Thu 9:00 AM". */
+    fun clock(epochMs: Long): String {
+        val t = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())
+        return if (t.toLocalDate() == LocalDate.now()) t.format(time) else t.format(dayTime)
     }
+
+    /** Absolute reset time, so it stays right between refreshes. */
+    fun reset(iso: String?): String = Insights.parse(iso)?.let { clock(it) } ?: ""
 }
