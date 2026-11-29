@@ -24,6 +24,6 @@ Tokens refresh automatically. The phone has its own sign-in, separate from Claud
 ## Caveats
 - This uses Claude Code's unofficial OAuth client and the undocumented
   `api.anthropic.com/api/oauth/usage` endpoint. Either can change or stop working.
-- If the sign-in page rejects the scope, change `SCOPES` in `Auth.kt` to
-  `"user:profile user:inference"`.
+- Sign-in requests Claude Code's full scope set (the authorize page rejects a narrower one).
+  The app only uses the token to read usage, and the token never leaves the phone.
 - Tokens live in app-private storage, which is excluded from backups.

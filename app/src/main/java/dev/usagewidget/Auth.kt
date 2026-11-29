@@ -23,9 +23,10 @@ object Auth {
     private const val TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
     private const val REDIRECT_URI = "https://platform.claude.com/oauth/code/callback"
     private const val CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e" // Claude Code's public client
-    // user:profile is what the usage endpoint needs. If the sign-in page rejects this,
-    // try "user:profile user:inference" (what Claude Code requests).
-    private const val SCOPES = "user:profile"
+    // Must match Claude Code's scope set exactly; the authorize page rejects a narrower one
+    // ("invalid request format"). Only user:profile is actually used (for the usage endpoint).
+    private const val SCOPES =
+        "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
     private const val EARLY_MS = 2 * 60_000L
 
     private val lock = Mutex()
@@ -168,7 +169,15 @@ object Auth {
                 if (code == 200) {
                     TokenResponse.Ok(JSONObject(conn.inputStream.bufferedReader().use { it.readText() }))
                 } else {
-                    TokenResponse.Err(code, "sign-in failed (HTTP $code)")
+                    // Surface the server's message so failures are diagnosable from the phone.
+                    val detail = runCatching {
+                        val raw = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        val j = JSONObject(raw)
+                        j.optString("error_description").ifBlank {
+                            j.optJSONObject("error")?.optString("message").orEmpty()
+                        }.ifBlank { j.optString("error") }
+                    }.getOrDefault("")
+                    TokenResponse.Err(code, "sign-in failed (HTTP $code)" + if (detail.isNotBlank()) ": $detail" else "")
                 }
             } finally {
                 conn.disconnect()
