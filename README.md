@@ -1,0 +1,29 @@
+# Claude Usage tile (Android Quick Settings)
+
+A Quick Settings tile in the pull-down shade:
+
+- **Title:** `5h 42% · 7d 18%`
+- **Subtitle:** `Updated 10:32 AM`. After a failed refresh it keeps the last numbers
+  and shows `10:32 AM · reason`.
+- **Tap:** refresh now. Nothing runs in the background.
+- **Long-press:** opens the app, which shows reset times and has sign-in/sign-out.
+
+## Build
+1. Open this folder in Android Studio and let it sync (Gradle 8.9 is set in the wrapper
+   properties; let Studio generate the wrapper if it asks).
+2. Run it on your phone (USB or wireless debugging), or use Build → Build APK and sideload it.
+
+## First run
+1. Open the app → **Sign in with Claude** → approve in the browser.
+2. The page shows a code. Tap **Copy** and switch back to the app. It reads the code from the
+   clipboard and finishes sign-in.
+3. Tap **Add tile to Quick Settings** (Android 13+), or add it from the shade's edit (pencil) menu.
+
+Tokens refresh automatically. The phone has its own sign-in, separate from Claude Code on your PC.
+
+## Caveats
+- This uses Claude Code's unofficial OAuth client and the undocumented
+  `api.anthropic.com/api/oauth/usage` endpoint. Either can change or stop working.
+- If the sign-in page rejects the scope, change `SCOPES` in `Auth.kt` to
+  `"user:profile user:inference"`.
+- Tokens live in app-private storage, which is excluded from backups.
