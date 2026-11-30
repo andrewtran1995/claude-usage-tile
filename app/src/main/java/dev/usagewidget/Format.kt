@@ -26,6 +26,20 @@ object Format {
         return if (t.toLocalDate() == LocalDate.now()) t.format(time) else t.format(dayTime)
     }
 
+    /** "in 2d 19h", "in 1h 48m", "in 12m"; "—" when unknown or past. */
+    fun countdown(resetMs: Long?, now: Long): String {
+        if (resetMs == null || resetMs <= now) return "—"
+        val mins = (resetMs - now) / 60_000L
+        val d = mins / 1440
+        val h = (mins % 1440) / 60
+        val m = mins % 60
+        return when {
+            d > 0 -> "in ${d}d ${h}h"
+            h > 0 -> "in ${h}h ${m}m"
+            else -> "in ${m}m"
+        }
+    }
+
     /** Absolute reset time, so it stays right between refreshes. */
     fun reset(iso: String?): String = Insights.parse(iso)?.let { clock(it) } ?: ""
 }

@@ -51,6 +51,11 @@ object Triggers {
 /** Receives notification-button taps and the reset alarm. */
 class TriggerReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        if (i.getBooleanExtra(EXTRA_REDRAW, false)) {
+            // Block boundary: redraw from cached data, no network.
+            Notifier.update(c.applicationContext)
+            return
+        }
         val source = i.getStringExtra(EXTRA_SOURCE) ?: "unknown"
         val pending = goAsync()
         UsageRepo.scope.launch {
@@ -64,6 +69,7 @@ class TriggerReceiver : BroadcastReceiver() {
 
     companion object {
         const val EXTRA_SOURCE = "source"
+        const val EXTRA_REDRAW = "redraw"
     }
 }
 

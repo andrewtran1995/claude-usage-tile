@@ -11,8 +11,8 @@ android {
         applicationId = "dev.usagewidget"
         minSdk = 29 // tile subtitles need Android 10+
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
 
     // Fixed debug key (committed) so each CI build installs over the previous one

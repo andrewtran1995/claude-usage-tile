@@ -1,6 +1,7 @@
 package dev.usagewidget
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,18 +18,26 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import kotlin.math.roundToInt
 
-/** The shade notification: bars, reset times, pace warnings, and a Refresh button. Silent, no polling. */
+/**
+ * The shade notification, "time blocks" design:
+ *  - each window is split into blocks of time (5 x 1 hour, 7 x 1 day)
+ *  - lighter fill = time already passed, colored fill = usage
+ *  - colors: accent below 50%, amber from 50%, red from 80%
+ *  - expanded: live 5h countdown (system Chronometer), weekly "resets in 2d 19h", pace warning
+ * Redraws at each block boundary from cached data (no network) so the passed shading stays right.
+ */
 object Notifier {
     private const val CHANNEL = "usage"
     private const val ID = 1
 
     fun createChannel(c: Context) {
         val ch = NotificationChannel(CHANNEL, "Usage", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Claude usage bars. Silent."
+            description = "Claude usage. Silent."
             setShowBadge(false)
         }
         c.getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
@@ -44,24 +55,103 @@ object Notifier {
         }
     }
 
+    private data class Palette(val accent: Int, val amber: Int, val red: Int, val passed: Int, val track: Int, val text: Int)
+
+    private fun palette(c: Context): Palette {
+        val night = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return if (night) {
+            Palette(0xFF7FA8FF.toInt(), 0xFFF0B44C.toInt(), 0xFFFF6B6B.toInt(), 0xFF6B6B75.toInt(), 0xFF3D3D44.toInt(), 0xFFECECF0.toInt())
+        } else {
+            Palette(0xFF2F62D9.toInt(), 0xFFA86A00.toInt(), 0xFFC8262C.toInt(), 0xFFB9BCC6.toInt(), 0xFFE3E4EA.toInt(), 0xFF1B1B1F.toInt())
+        }
+    }
+
+    private fun Palette.forPct(p: Float) = when {
+        p >= 80f -> red
+        p >= 50f -> amber
+        else -> accent
+    }
+
+    private fun Palette.textForPct(p: Float) = if (p >= 50f) forPct(p) else text
+
+    /** Fraction (0..1) of the window that has passed, from its reset time. */
+    private fun elapsed(resetIso: String?, windowMs: Long, now: Long): Float {
+        val reset = Insights.parse(resetIso) ?: return 0f
+        return ((now - (reset - windowMs)).toFloat() / windowMs).coerceIn(0f, 1f)
+    }
+
+    private fun id(c: Context, name: String) = c.resources.getIdentifier(name, "id", c.packageName)
+
+    private fun RemoteViews.fillBlocks(
+        c: Context, prefix: String, n: Int, pct: Float, passedFrac: Float, color: Int, pal: Palette
+    ) {
+        for (i in 0 until n) {
+            val used = ((pct / 100f) * n - i).coerceIn(0f, 1f)
+            val passed = (passedFrac * n - i).coerceIn(0f, 1f)
+            val t = id(c, "${prefix}_${i}_t")
+            val u = id(c, "${prefix}_${i}_u")
+            setProgressBar(t, 100, (passed * 100).roundToInt(), false)
+            setProgressBar(u, 100, (used * 100).roundToInt(), false)
+            if (Build.VERSION.SDK_INT >= 31) {
+                setColorStateList(t, "setProgressTintList", ColorStateList.valueOf(pal.passed))
+                setColorStateList(t, "setProgressBackgroundTintList", ColorStateList.valueOf(pal.track))
+                setColorStateList(u, "setProgressTintList", ColorStateList.valueOf(color))
+            }
+        }
+    }
+
     fun update(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         val s = UsageRepo.load(c)
         if (!shouldShow(c, s) || !canPost(c)) {
             nm.cancel(ID)
+            Redraw.cancel(c)
             return
         }
 
+        val now = System.currentTimeMillis()
+        val pal = palette(c)
+        val five = s.fivePct ?: 0f
+        val seven = s.sevenPct ?: 0f
+        val fiveElapsed = elapsed(s.fiveReset, Insights.FIVE_HOURS, now)
+        val sevenElapsed = elapsed(s.sevenReset, Insights.SEVEN_DAYS, now)
         val pace = Insights.paceLines(s)
-        val big = RemoteViews(c.packageName, R.layout.notif_usage).apply {
-            setTextViewText(R.id.five_label, "5-hour  ${Format.pct(s.fivePct)}")
-            setTextViewText(R.id.five_reset, Format.reset(s.fiveReset).let { if (it.isEmpty()) "" else "resets $it" })
-            setProgressBar(R.id.five_bar, 100, (s.fivePct ?: 0f).roundToInt().coerceIn(0, 100), false)
-            setTextViewText(R.id.seven_label, "Weekly  ${Format.pct(s.sevenPct)}")
-            setTextViewText(R.id.seven_reset, Format.reset(s.sevenReset).let { if (it.isEmpty()) "" else "resets $it" })
-            setProgressBar(R.id.seven_bar, 100, (s.sevenPct ?: 0f).roundToInt().coerceIn(0, 100), false)
-            setTextViewText(R.id.pace, pace.joinToString("\n"))
-            setViewVisibility(R.id.pace, if (pace.isEmpty()) View.GONE else View.VISIBLE)
+        val paceColor = pal.forPct(five).takeIf { five >= 50f } ?: pal.text
+
+        val collapsed = RemoteViews(c.packageName, R.layout.notif_collapsed).apply {
+            fillBlocks(c, "c5", 5, five, fiveElapsed, pal.forPct(five), pal)
+            fillBlocks(c, "c7", 7, seven, sevenElapsed, pal.forPct(seven), pal)
+            setTextViewText(R.id.c5_pct, Format.pct(s.fivePct))
+            setTextColor(R.id.c5_pct, pal.textForPct(five))
+            setTextViewText(R.id.c7_pct, Format.pct(s.sevenPct))
+            setTextColor(R.id.c7_pct, pal.textForPct(seven))
+            setTextViewText(R.id.c_pace, pace.firstOrNull().orEmpty())
+            setTextColor(R.id.c_pace, paceColor)
+            setViewVisibility(R.id.c_pace, if (pace.isEmpty()) View.GONE else View.VISIBLE)
+        }
+
+        val expanded = RemoteViews(c.packageName, R.layout.notif_expanded).apply {
+            fillBlocks(c, "e5", 5, five, fiveElapsed, pal.forPct(five), pal)
+            fillBlocks(c, "e7", 7, seven, sevenElapsed, pal.forPct(seven), pal)
+            setTextViewText(R.id.e5_pct, Format.pct(s.fivePct))
+            setTextColor(R.id.e5_pct, pal.textForPct(five))
+            setTextViewText(R.id.e7_pct, Format.pct(s.sevenPct))
+            setTextColor(R.id.e7_pct, pal.textForPct(seven))
+
+            // Live countdown, drawn by the system: no refreshes needed.
+            val fiveReset = Insights.parse(s.fiveReset)
+            if (fiveReset != null && fiveReset > now) {
+                setChronometer(R.id.e5_timer, SystemClock.elapsedRealtime() + (fiveReset - now), null, true)
+                setChronometerCountDown(R.id.e5_timer, true)
+            } else {
+                setChronometer(R.id.e5_timer, SystemClock.elapsedRealtime(), "—", false)
+            }
+            setTextViewText(R.id.e7_reset, "resets " + Format.countdown(Insights.parse(s.sevenReset), now))
+
+            setTextViewText(R.id.e_pace, pace.joinToString("\n"))
+            setTextColor(R.id.e_pace, paceColor)
+            setViewVisibility(R.id.e_pace, if (pace.isEmpty()) View.GONE else View.VISIBLE)
         }
 
         val refresh = PendingIntent.getBroadcast(
@@ -75,23 +165,27 @@ object Notifier {
 
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(smallIcon(c, s))
+            // Fallbacks for surfaces that don't show custom views (lock screen, watches).
             .setContentTitle("5h ${Format.pct(s.fivePct)} · 7d ${Format.pct(s.sevenPct)}")
-            .setContentText(pace.firstOrNull() ?: Format.reset(s.fiveReset).let { if (it.isEmpty()) "" else "5h resets $it" })
+            .setContentText(pace.firstOrNull() ?: "5h resets ${Format.countdown(Insights.parse(s.fiveReset), now)}")
             .setSubText(if (UsageRepo.refreshing) "Updating…" else Format.updated(s.updatedAt, s.status))
             .setStyle(Notification.DecoratedCustomViewStyle())
-            .setCustomBigContentView(big)
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
             .setContentIntent(open)
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(c, R.drawable.ic_tile), "Refresh", refresh
                 ).build()
             )
+            .setColor(pal.forPct(maxOf(five, seven)))
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setOngoing(Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS)
             .setCategory(Notification.CATEGORY_STATUS)
             .build()
         nm.notify(ID, n)
+        Redraw.schedule(c, s, now)
     }
 
     /** Status-bar icon: the 5h percentage drawn as a number, or the gauge icon. */
@@ -112,5 +206,42 @@ object Notifier {
         val y = size / 2f - (paint.descent() + paint.ascent()) / 2f
         Canvas(bmp).drawText(text, size / 2f, y, paint)
         return Icon.createWithBitmap(bmp)
+    }
+
+    /**
+     * Redraw (no network) at the next block boundary: the next hour mark of the 5h window or
+     * day mark of the weekly one. Inexact and non-waking, so it costs nothing while the screen is off.
+     */
+    object Redraw {
+        fun schedule(c: Context, s: UsageRepo.Snapshot, now: Long) {
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            val next = listOfNotNull(
+                nextBoundary(Insights.parse(s.fiveReset), Insights.FIVE_HOURS, 5, now),
+                nextBoundary(Insights.parse(s.sevenReset), Insights.SEVEN_DAYS, 7, now),
+            ).minOrNull()
+            if (next == null) {
+                am.cancel(pending(c))
+                return
+            }
+            am.setAndAllowWhileIdle(AlarmManager.RTC, next + 5_000L, pending(c))
+        }
+
+        fun cancel(c: Context) {
+            c.getSystemService(AlarmManager::class.java)?.cancel(pending(c))
+        }
+
+        private fun nextBoundary(reset: Long?, windowMs: Long, blocks: Int, now: Long): Long? {
+            if (reset == null || reset <= now) return null
+            val start = reset - windowMs
+            val step = windowMs / blocks
+            val k = ((now - start) / step) + 1
+            return (start + k * step).coerceAtMost(reset)
+        }
+
+        private fun pending(c: Context): PendingIntent = PendingIntent.getBroadcast(
+            c, 3,
+            Intent(c, TriggerReceiver::class.java).putExtra(TriggerReceiver.EXTRA_REDRAW, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 }
