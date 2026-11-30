@@ -5,6 +5,7 @@ import android.app.StatusBarManager
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -12,110 +13,165 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
+import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.launch
+import com.google.android.material.R as M
 
-/** Details, notification + trigger options, trigger log, and sign-in. */
-class MainActivity : ComponentActivity() {
-    private lateinit var details: TextView
-    private lateinit var refreshBtn: Button
-    private lateinit var usageAccessBtn: Button
+/** Usage, notification + trigger options, trigger log, and sign-in. Material 3, dynamic color. */
+class MainActivity : AppCompatActivity() {
+    private lateinit var updated: TextView
+    private lateinit var fiveRow: UsageRow
+    private lateinit var sevenRow: UsageRow
+    private lateinit var pace: TextView
+    private lateinit var refreshBtn: MaterialButton
+    private lateinit var usageAccessBtn: MaterialButton
     private lateinit var logView: TextView
     private lateinit var account: TextView
-    private lateinit var signInBtn: Button
-    private lateinit var signOutBtn: Button
+    private lateinit var signInBtn: MaterialButton
+    private lateinit var signOutBtn: MaterialButton
     private var finishing = false
-    private val pad by lazy { (16 * resources.displayMetrics.density).toInt() }
+
+    private val dp by lazy { resources.displayMetrics.density }
+    private fun px(v: Int) = (v * dp).toInt()
 
     private val notifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { settingsChanged() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad * 2)
+            clipToPadding = false
         }
 
-        // --- Usage ---
-        details = TextView(this).apply { textSize = 17f }
-        refreshBtn = button("Refresh") { refresh() }
-        col.addViews(details, refreshBtn)
-        if (Build.VERSION.SDK_INT >= 33) col.addView(button("Add tile to Quick Settings") { requestAddTile() })
+        // ---------- Header ----------
+        col.addView(text("Claude Usage", M.style.TextAppearance_Material3_HeadlineMedium))
+        updated = text("", M.style.TextAppearance_Material3_BodyMedium, secondary = true).also {
+            it.setPadding(0, px(2), 0, px(16))
+        }
+        col.addView(updated)
 
-        // --- Notification ---
-        col.addView(header("Notification"))
-        val modes = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val current = Prefs.notifMode(this)
+        // ---------- Usage ----------
+        fiveRow = UsageRow("5-hour")
+        sevenRow = UsageRow("Weekly")
+        pace = text("", M.style.TextAppearance_Material3_BodyMedium).apply { visibility = View.GONE }
+        refreshBtn = filledButton("Refresh") { refresh() }
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, px(8), 0, 0)
+            addView(refreshBtn)
+            if (Build.VERSION.SDK_INT >= 33) {
+                addView(tonalButton("Add tile") { requestAddTile() }, marginStart(px(8)))
+            }
+        }
+        col.addView(card(fiveRow.view, space(16), sevenRow.view, space(8), pace, actions))
+
+        // ---------- Notification ----------
+        val modes = MaterialButtonToggleGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        val modeIds = Prefs.NotifMode.values().associateWith { View.generateViewId() }
         for (m in Prefs.NotifMode.values()) {
-            modes.addView(RadioButton(this).apply {
-                id = View.generateViewId()
-                text = when (m) {
-                    Prefs.NotifMode.OFF -> "Off (tile only)"
-                    Prefs.NotifMode.SMART -> "Smart: only when near a limit or on pace to hit one"
-                    Prefs.NotifMode.ALWAYS -> "Always"
-                }
-                isChecked = m == current
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) {
-                        Prefs.setNotifMode(this@MainActivity, m)
-                        askNotifPermissionIfNeeded()
-                        settingsChanged()
+            modes.addView(
+                MaterialButton(this, null, M.attr.materialButtonOutlinedStyle).apply {
+                    id = modeIds.getValue(m)
+                    text = when (m) {
+                        Prefs.NotifMode.OFF -> "Off"
+                        Prefs.NotifMode.SMART -> "Smart"
+                        Prefs.NotifMode.ALWAYS -> "Always"
                     }
-                }
-            })
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
         }
-        col.addViews(
+        modes.check(modeIds.getValue(Prefs.notifMode(this)))
+        modes.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val m = modeIds.entries.first { it.value == checkedId }.key
+            Prefs.setNotifMode(this, m)
+            askNotifPermissionIfNeeded()
+            settingsChanged()
+        }
+        col.addView(sectionTitle("Notification"))
+        col.addView(card(
             modes,
-            numberRow("Smart: show at or above (%)", Prefs.THRESHOLD),
-            switchRow("Show 5h % as the status-bar icon", Prefs.STATUS_NUMBER),
-        )
+            hint("Smart shows it only when you're near a limit or on pace to hit one."),
+            numberRow("Smart threshold", "%", Prefs.THRESHOLD),
+            switchRow("Usage % in the status bar", null, Prefs.STATUS_NUMBER),
+        ))
 
-        // --- Triggers ---
-        col.addView(header("Auto-refresh triggers"))
-        col.addView(note("Tapping the tile or the notification's Refresh always works. Each trigger below makes at most one request when it fires."))
-        usageAccessBtn = button("Grant usage access") {
+        // ---------- Triggers ----------
+        usageAccessBtn = tonalButton("Grant usage access") {
             startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }
-        col.addViews(
-            switchRow("When I open the shade (tile must be visible there)", Prefs.SHADE),
-            numberRow("   …if the last try was over (min) ago", Prefs.SHADE_AGE),
-            switchRow("Right after a limit resets", Prefs.RESET_ALARM),
-            switchRow("When I unlock (only while the app is in memory)", Prefs.UNLOCK),
-            numberRow("   …if the last try was over (min) ago", Prefs.UNLOCK_AGE),
-            switchRow("Only if I used the Claude app recently", Prefs.CLAUDE_GATE),
-            numberRow("   …within the last (min)", Prefs.CLAUDE_GATE_MIN),
+        col.addView(sectionTitle("Auto-refresh"))
+        col.addView(card(
+            hint("Tapping the tile or Refresh always works. Each trigger makes at most one request."),
+            switchRow("When I open the shade", "Needs the tile visible in Quick Settings", Prefs.SHADE),
+            numberRow("If last try was over", "min ago", Prefs.SHADE_AGE),
+            divider(),
+            switchRow("Right after a limit resets", "One alarm that doesn't wake the phone", Prefs.RESET_ALARM),
+            divider(),
+            switchRow("When I unlock", "Only while the app is still in memory", Prefs.UNLOCK),
+            numberRow("If last try was over", "min ago", Prefs.UNLOCK_AGE),
+            divider(),
+            switchRow("Only if I used Claude recently", "Applies to the automatic triggers above", Prefs.CLAUDE_GATE),
+            numberRow("Used within the last", "min", Prefs.CLAUDE_GATE_MIN),
             usageAccessBtn,
-        )
+        ))
 
-        // --- Log ---
-        col.addView(header("Trigger log"))
-        logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f }
-        col.addViews(logView, button("Clear log") { EventLog.clear(this); show() })
+        // ---------- Log ----------
+        logView = text("", M.style.TextAppearance_Material3_BodySmall).apply {
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.25f)
+        }
+        col.addView(sectionTitle("Trigger log"))
+        col.addView(card(logView, textButton("Clear log") { EventLog.clear(this); show() }))
 
-        // --- Account ---
-        col.addView(header("Account"))
-        account = TextView(this)
-        signInBtn = button("Sign in with Claude") {
+        // ---------- Account ----------
+        account = text("", M.style.TextAppearance_Material3_BodyMedium)
+        signInBtn = filledButton("Sign in with Claude") {
             Auth.startSignIn(this)
             Toast.makeText(this, "After approving, tap Copy on the code page, then come back here", Toast.LENGTH_LONG).show()
         }
-        signOutBtn = button("Sign out") { Auth.signOut(this); settingsChanged() }
-        col.addViews(account, signInBtn, signOutBtn)
+        signOutBtn = textButton("Sign out") { Auth.signOut(this); settingsChanged() }
+        col.addView(sectionTitle("Account"))
+        col.addView(card(account, signInBtn, signOutBtn))
 
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(col)
+        }
+        // Edge-to-edge: pad content clear of the status and navigation bars.
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            col.setPadding(px(16) + b.left, px(24) + b.top, px(16) + b.right, px(32) + b.bottom)
+            insets
+        }
+        setContentView(scroll)
     }
 
     override fun onResume() {
@@ -128,7 +184,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             tryFinishSignInFromClipboard()
-            show() // e.g. coming back from the usage-access settings screen
+            show()
         }
     }
 
@@ -156,7 +212,7 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         if (!Auth.signedIn(this)) return
         refreshBtn.isEnabled = false
-        details.text = "Updating…"
+        refreshBtn.text = "Updating…"
         lifecycleScope.launch {
             UsageRepo.refreshAndPublish(applicationContext, "app button")
             show()
@@ -173,16 +229,22 @@ class MainActivity : ComponentActivity() {
     private fun show() {
         val signedIn = Auth.signedIn(this)
         val s = UsageRepo.load(this)
-        details.text = when {
-            s.updatedAt == 0L -> if (signedIn) "Tap Refresh to load." else "Sign in to see usage."
-            else -> buildString {
-                appendLine("5-hour: ${Format.pct(s.fivePct)}${resetSuffix(s.fiveReset)}")
-                appendLine("Weekly: ${Format.pct(s.sevenPct)}${resetSuffix(s.sevenReset)}")
-                Insights.paceLines(s).forEach { appendLine(it) }
-                append(Format.updated(s.updatedAt, s.status))
-            }
+        val now = System.currentTimeMillis()
+
+        updated.text = when {
+            !signedIn -> "Not signed in"
+            s.updatedAt == 0L -> "No data yet. Tap Refresh."
+            else -> Format.updated(s.updatedAt, s.status)
         }
+        fiveRow.bind(s.fivePct, s.fiveReset, Insights.FIVE_HOURS, 5, now)
+        sevenRow.bind(s.sevenPct, s.sevenReset, Insights.SEVEN_DAYS, 7, now)
+        val lines = Insights.paceLines(s)
+        pace.text = lines.joinToString("\n")
+        pace.setTextColor(statusColor(s.fivePct ?: 0f, MaterialColors.getColor(pace, M.attr.colorOnSurface)))
+        pace.visibility = if (lines.isEmpty()) View.GONE else View.VISIBLE
+
         refreshBtn.isEnabled = signedIn && !UsageRepo.refreshing
+        refreshBtn.text = if (UsageRepo.refreshing) "Updating…" else "Refresh"
         usageAccessBtn.visibility =
             if (Prefs.bool(this, Prefs.CLAUDE_GATE) && !ClaudeUse.hasAccess(this)) View.VISIBLE else View.GONE
         logView.text = EventLog.list(this).joinToString("\n").ifEmpty { "Nothing yet." }
@@ -210,59 +272,150 @@ class MainActivity : ComponentActivity() {
         ) { /* result code; nothing to do */ }
     }
 
-    // ---------- tiny view helpers ----------
+    // ---------- Status colors (match the notification) ----------
 
-    private fun resetSuffix(iso: String?) = Format.reset(iso).let { if (it.isEmpty()) "" else "  (resets $it)" }
+    private val night get() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private fun LinearLayout.addViews(vararg views: View) = views.forEach { addView(it) }
-
-    private fun button(label: String, onClick: () -> Unit) =
-        Button(this).apply { text = label; setOnClickListener { onClick() } }
-
-    private fun header(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 15f
-        setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, pad * 3 / 2, 0, pad / 4)
+    private fun statusColor(pct: Float, normal: Int): Int = when {
+        pct >= 80f -> if (night) 0xFFFF6B6B.toInt() else 0xFFC8262C.toInt()
+        pct >= 50f -> if (night) 0xFFF0B44C.toInt() else 0xFFA86A00.toInt()
+        else -> normal
     }
 
-    private fun note(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 13f
-        alpha = 0.75f
-        setPadding(0, 0, 0, pad / 2)
-    }
+    /** One window: label, percentage, reset countdown, and time blocks. */
+    private inner class UsageRow(label: String) {
+        private val pct = text("–", M.style.TextAppearance_Material3_TitleLarge).apply { setTypeface(typeface, Typeface.BOLD) }
+        private val reset = text("", M.style.TextAppearance_Material3_BodySmall, secondary = true)
+        private val blocks = TimeBlocksView(this@MainActivity)
+        val view: View = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM
+                addView(text(label, M.style.TextAppearance_Material3_TitleMedium), marginEnd(px(8)))
+                addView(pct, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(reset)
+            })
+            addView(blocks, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = px(8)
+            })
+        }
 
-    @Suppress("DEPRECATION") // Switch is fine without AppCompat
-    private fun switchRow(label: String, key: String) = Switch(this).apply {
-        text = label
-        isChecked = Prefs.bool(this@MainActivity, key)
-        setPadding(0, pad / 4, 0, pad / 4)
-        setOnCheckedChangeListener { _, v ->
-            Prefs.set(this@MainActivity, key, v)
-            settingsChanged()
+        fun bind(p: Float?, resetIso: String?, windowMs: Long, n: Int, now: Long) {
+            val v = p ?: 0f
+            val primary = MaterialColors.getColor(blocks, M.attr.colorPrimary)
+            val onSurface = MaterialColors.getColor(blocks, M.attr.colorOnSurface)
+            val track = MaterialColors.getColor(blocks, M.attr.colorSurfaceContainerHighest)
+            val passed = MaterialColors.getColor(blocks, M.attr.colorOutlineVariant)
+            pct.text = Format.pct(p)
+            pct.setTextColor(statusColor(v, onSurface))
+            val resetMs = Insights.parse(resetIso)
+            reset.text = if (resetMs == null) "" else "resets " + Format.countdown(resetMs, now)
+            val elapsed = if (resetMs == null) 0f
+            else ((now - (resetMs - windowMs)).toFloat() / windowMs).coerceIn(0f, 1f)
+            blocks.set(n, v, elapsed, statusColor(v, primary), passed, track)
         }
     }
 
-    private fun numberRow(label: String, key: String) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(TextView(this@MainActivity).apply {
-            text = label
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        addView(EditText(this@MainActivity).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(Prefs.int(this@MainActivity, key).toString())
-            minEms = 3
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    val v = s?.toString()?.toIntOrNull() ?: return
-                    Prefs.set(this@MainActivity, key, v.coerceIn(0, 100_000))
-                    settingsChanged()
-                }
-            })
+    // ---------- View helpers ----------
+
+    private fun text(s: String, appearance: Int, secondary: Boolean = false) = TextView(this).apply {
+        text = s
+        setTextAppearance(appearance)
+        if (secondary) setTextColor(MaterialColors.getColor(this, M.attr.colorOnSurfaceVariant))
+    }
+
+    private fun hint(s: String) = text(s, M.style.TextAppearance_Material3_BodySmall, secondary = true).apply {
+        setPadding(0, px(8), 0, px(4))
+    }
+
+    private fun sectionTitle(s: String) = text(s, M.style.TextAppearance_Material3_TitleSmall).apply {
+        setTextColor(MaterialColors.getColor(this, M.attr.colorPrimary))
+        setPadding(px(4), px(24), 0, px(8))
+    }
+
+    private fun space(h: Int) = View(this).apply { minimumHeight = px(h) }
+
+    private fun divider() = View(this).apply {
+        setBackgroundColor(MaterialColors.getColor(this, M.attr.colorOutlineVariant))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(1)).apply {
+            topMargin = px(8); bottomMargin = px(8)
+        }
+    }
+
+    private fun card(vararg children: View) = MaterialCardView(this, null, M.attr.materialCardViewFilledStyle).apply {
+        radius = 24 * dp
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(16), px(20), px(16))
+            children.forEach { addView(it) }
         })
     }
+
+    private fun filledButton(label: String, onClick: () -> Unit) =
+        MaterialButton(this).apply { text = label; setOnClickListener { onClick() } }
+
+    private fun tonalButton(label: String, onClick: () -> Unit) =
+        MaterialButton(this, null, M.attr.materialButtonTonalStyle).apply { text = label; setOnClickListener { onClick() } }
+
+    private fun textButton(label: String, onClick: () -> Unit) =
+        MaterialButton(this, null, M.attr.borderlessButtonStyle).apply { text = label; setOnClickListener { onClick() } }
+
+    private fun switchRow(title: String, subtitle: String?, key: String): View {
+        val sw = MaterialSwitch(this).apply {
+            isChecked = Prefs.bool(this@MainActivity, key)
+            setOnCheckedChangeListener { _, v ->
+                Prefs.set(this@MainActivity, key, v)
+                settingsChanged()
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(56)
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(title, M.style.TextAppearance_Material3_BodyLarge))
+                if (subtitle != null) addView(text(subtitle, M.style.TextAppearance_Material3_BodySmall, secondary = true))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(sw)
+            setOnClickListener { sw.toggle() }
+        }
+    }
+
+    private fun numberRow(label: String, suffix: String, key: String): View {
+        val field = TextInputLayout(this, null, M.attr.textInputOutlinedDenseStyle).apply {
+            suffixText = suffix
+            addView(TextInputEditText(context).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setText(Prefs.int(this@MainActivity, key).toString())
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        val v = s?.toString()?.toIntOrNull() ?: return
+                        Prefs.set(this@MainActivity, key, v.coerceIn(0, 100_000))
+                        settingsChanged()
+                    }
+                })
+            })
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(4), 0, px(4))
+            addView(text(label, M.style.TextAppearance_Material3_BodyMedium, secondary = true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(field, LinearLayout.LayoutParams(px(128), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun marginStart(m: Int) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { marginStart = m }
+
+    private fun marginEnd(m: Int) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { marginEnd = m }
 }

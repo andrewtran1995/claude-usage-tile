@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-color version for themed icons: the launcher tints it; alpha separates track from fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M32,56 A22,22 0 0 1 76,56"
+        android:strokeColor="#55FFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M32,56 A22,22 0 0 1 64,36.4"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,56 L60.4,43.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,56m-4,0a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M34,64h7v5h-7z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M42.25,64h7v5h-7z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50.5,64h7v5h-7z" />
+    <path android:fillColor="#55FFFFFF" android:pathData="M58.75,64h7v5h-7z" />
+    <path android:fillColor="#55FFFFFF" android:pathData="M67,64h7v5h-7z" />
+</vector>
