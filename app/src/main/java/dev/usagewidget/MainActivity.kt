@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -357,7 +358,7 @@ class MainActivity : AppCompatActivity() {
         MaterialButton(this).apply { text = label; setOnClickListener { onClick() } }
 
     private fun tonalButton(label: String, onClick: () -> Unit) =
-        MaterialButton(this, null, M.attr.materialButtonTonalStyle).apply { text = label; setOnClickListener { onClick() } }
+        MaterialButton(ContextThemeWrapper(this, R.style.ThemeOverlay_UsageWidget_Tonal)).apply { text = label; setOnClickListener { onClick() } }
 
     private fun textButton(label: String, onClick: () -> Unit) =
         MaterialButton(this, null, M.attr.borderlessButtonStyle).apply { text = label; setOnClickListener { onClick() } }
