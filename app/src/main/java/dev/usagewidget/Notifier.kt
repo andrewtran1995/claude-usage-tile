@@ -172,7 +172,8 @@ object Notifier {
             // Fallbacks for surfaces that don't show custom views (lock screen, watches).
             .setContentTitle("5h ${Format.pct(s.fivePct)} · 7d ${Format.pct(s.sevenPct)}")
             .setContentText(pace.firstOrNull() ?: "5h resets ${Format.countdown(Insights.parse(s.fiveReset), now)}")
-            .setSubText(if (UsageRepo.refreshing) "Updating…" else s.status.ifEmpty { null })
+            // Sits just before the header timer, so it reads "Updated · 05:23".
+            .setSubText(if (UsageRepo.refreshing) "Updating…" else if (s.status.isEmpty()) "Updated" else "${s.status} · updated")
             .setContentIntent(open)
             .addAction(
                 Notification.Action.Builder(
