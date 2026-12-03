@@ -13,11 +13,24 @@ object Format {
 
     fun pct(v: Float?): String = v?.let { "${it.roundToInt()}%" } ?: "–"
 
-    /** "Updated 10:32 AM", or "10:32 AM · reason" when the last refresh failed. */
-    fun updated(at: Long, status: String): String {
-        val t = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-        val stamp = if (t.toLocalDate() == LocalDate.now()) t.format(time) else t.format(dateTime)
-        return if (status.isEmpty()) "Updated $stamp" else "$stamp · $status"
+    /** "Updated 5m ago", or "5m ago · reason" when the last refresh failed. */
+    fun updated(at: Long, status: String, now: Long = System.currentTimeMillis()): String {
+        val ago = age(at, now)
+        return if (status.isEmpty()) "Updated $ago" else "$ago · $status"
+    }
+
+    /** "just now", "5m ago", "2h 10m ago", "3d 4h ago". */
+    fun age(at: Long, now: Long): String {
+        val mins = ((now - at).coerceAtLeast(0)) / 60_000L
+        val d = mins / 1440
+        val h = (mins % 1440) / 60
+        val m = mins % 60
+        return when {
+            mins < 1 -> "just now"
+            d > 0 -> "${d}d ${h}h ago"
+            h > 0 -> "${h}h ${m}m ago"
+            else -> "${m}m ago"
+        }
     }
 
     /** "3:15 PM" today, otherwise "Thu 9:00 AM". */
