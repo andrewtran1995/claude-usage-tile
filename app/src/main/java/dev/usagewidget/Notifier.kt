@@ -168,7 +168,7 @@ object Notifier {
             // Fallbacks for surfaces that don't show custom views (lock screen, watches).
             .setContentTitle("5h ${Format.pct(s.fivePct)} · 7d ${Format.pct(s.sevenPct)}")
             .setContentText(pace.firstOrNull() ?: "5h resets ${Format.countdown(Insights.parse(s.fiveReset), now)}")
-            .setSubText(if (UsageRepo.refreshing) "Updating…" else Format.updated(s.updatedAt, s.status))
+            .setSubText(if (UsageRepo.refreshing) "Updating…" else s.status.ifEmpty { null })
             .setStyle(Notification.DecoratedCustomViewStyle())
             .setCustomContentView(collapsed)
             .setCustomBigContentView(expanded)
@@ -180,7 +180,10 @@ object Notifier {
             )
             .setColor(pal.forPct(maxOf(five, seven)))
             .setOnlyAlertOnce(true)
-            .setShowWhen(false)
+            // Header chronometer: the system counts up from the last refresh on its own.
+            .setWhen(if (s.updatedAt > 0) s.updatedAt else now)
+            .setUsesChronometer(s.updatedAt > 0)
+            .setShowWhen(s.updatedAt > 0)
             .setOngoing(Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS)
             .setCategory(Notification.CATEGORY_STATUS)
             .build()
