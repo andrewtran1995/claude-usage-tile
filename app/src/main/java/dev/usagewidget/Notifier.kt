@@ -163,7 +163,11 @@ object Notifier {
             c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
 
-        val n = Notification.Builder(c, CHANNEL)
+        // Smart mode: an alert nobody acted on clears itself when the 5h window resets
+        // (reposts keep the same end time, so redraws don't extend it).
+        val timeout = Insights.parse(s.fiveReset)?.let { it - now }?.takeIf { it > 60_000L } ?: 2 * 3_600_000L
+
+        val builder = Notification.Builder(c, CHANNEL)
             .setSmallIcon(smallIcon(c, s))
             // Fallbacks for surfaces that don't show custom views (lock screen, watches).
             .setContentTitle("5h ${Format.pct(s.fivePct)} · 7d ${Format.pct(s.sevenPct)}")
@@ -186,8 +190,8 @@ object Notifier {
             .setShowWhen(s.updatedAt > 0)
             .setOngoing(Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS)
             .setCategory(Notification.CATEGORY_STATUS)
-            .build()
-        nm.notify(ID, n)
+        if (Prefs.notifMode(c) == Prefs.NotifMode.SMART) builder.setTimeoutAfter(timeout)
+        nm.notify(ID, builder.build())
         Redraw.schedule(c, s, now)
     }
 
