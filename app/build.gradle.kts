@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "dev.usagewidget"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.usagewidget"
         minSdk = 29 // tile subtitles need Android 10+
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 10
+        versionName = "0.10"
     }
 
     // Fixed debug key (committed) so each CI build installs over the previous one

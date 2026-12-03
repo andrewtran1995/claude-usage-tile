@@ -173,9 +173,6 @@ object Notifier {
             .setContentTitle("5h ${Format.pct(s.fivePct)} · 7d ${Format.pct(s.sevenPct)}")
             .setContentText(pace.firstOrNull() ?: "5h resets ${Format.countdown(Insights.parse(s.fiveReset), now)}")
             .setSubText(if (UsageRepo.refreshing) "Updating…" else s.status.ifEmpty { null })
-            .setStyle(Notification.DecoratedCustomViewStyle())
-            .setCustomContentView(collapsed)
-            .setCustomBigContentView(expanded)
             .setContentIntent(open)
             .addAction(
                 Notification.Action.Builder(
@@ -190,9 +187,46 @@ object Notifier {
             .setShowWhen(s.updatedAt > 0)
             .setOngoing(Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS)
             .setCategory(Notification.CATEGORY_STATUS)
+        val ongoing = Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS
+        if (nativeStyle(c)) {
+            applyNative(builder, s, pal, five, fiveElapsed, ongoing)
+        } else {
+            builder.setStyle(Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(collapsed)
+                .setCustomBigContentView(expanded)
+        }
         if (Prefs.notifMode(c) == Prefs.NotifMode.SMART) builder.setTimeoutAfter(timeout)
         nm.notify(ID, builder.build())
         Redraw.schedule(c, s, now)
+    }
+
+    fun nativeStyle(c: Context) =
+        Build.VERSION.SDK_INT >= 36 && Prefs.notifStyle(c) == Prefs.NotifStyle.NATIVE
+
+    /**
+     * Android 16 ProgressStyle: one native bar for the 5h window, split into accent/amber/red
+     * zones, with a marker for how much of the window has passed. Weekly usage goes in the title.
+     * Ongoing + no custom views makes it eligible for promotion to a status-bar chip (the OEM decides).
+     */
+    private fun applyNative(
+        b: Notification.Builder, s: UsageRepo.Snapshot, pal: Palette, five: Float, fiveElapsed: Float, ongoing: Boolean
+    ) {
+        val style = Notification.ProgressStyle()
+            .setProgress(five.roundToInt().coerceIn(0, 100))
+            .setProgressSegments(
+                listOf(
+                    Notification.ProgressStyle.Segment(50).setColor(pal.accent),
+                    Notification.ProgressStyle.Segment(30).setColor(pal.amber),
+                    Notification.ProgressStyle.Segment(20).setColor(pal.red),
+                )
+            )
+        val mark = (fiveElapsed * 100).roundToInt()
+        if (mark in 1..99) {
+            style.setProgressPoints(listOf(Notification.ProgressStyle.Point(mark).setColor(pal.passed)))
+        }
+        b.setStyle(style)
+        if (ongoing) b.setRequestPromotedOngoing(true)
+        b.setShortCriticalText(Format.pct(s.fivePct))
     }
 
     /** Status-bar icon: the 5h percentage drawn as a number, or the gauge icon. */

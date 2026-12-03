@@ -5,6 +5,7 @@ import android.content.Context
 /** User-tunable options. Everything here is read at trigger time, so changes apply immediately. */
 object Prefs {
     enum class NotifMode { OFF, SMART, ALWAYS }
+    enum class NotifStyle { BLOCKS, NATIVE }
 
     const val THRESHOLD = "threshold"            // smart mode: show at/above this %
     const val STATUS_NUMBER = "status_number"    // draw 5h % as the status-bar icon
@@ -40,4 +41,11 @@ object Prefs {
             .getOrDefault(NotifMode.SMART)
 
     fun setNotifMode(c: Context, m: NotifMode) = p(c).edit().putString("notif_mode", m.name).apply()
+
+    /** BLOCKS = custom time-block layout; NATIVE = Android 16 ProgressStyle (falls back to BLOCKS below API 36). */
+    fun notifStyle(c: Context): NotifStyle =
+        runCatching { NotifStyle.valueOf(p(c).getString("notif_style", null) ?: "BLOCKS") }
+            .getOrDefault(NotifStyle.BLOCKS)
+
+    fun setNotifStyle(c: Context, m: NotifStyle) = p(c).edit().putString("notif_style", m.name).apply()
 }

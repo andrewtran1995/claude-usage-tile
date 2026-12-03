@@ -115,9 +115,37 @@ class MainActivity : AppCompatActivity() {
             askNotifPermissionIfNeeded()
             settingsChanged()
         }
+        val styles = MaterialButtonToggleGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        val styleIds = Prefs.NotifStyle.values().associateWith { View.generateViewId() }
+        for (st in Prefs.NotifStyle.values()) {
+            styles.addView(
+                MaterialButton(this, null, M.attr.materialButtonOutlinedStyle).apply {
+                    id = styleIds.getValue(st)
+                    text = if (st == Prefs.NotifStyle.BLOCKS) "Time blocks" else "Native bar"
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+        styles.check(styleIds.getValue(Prefs.notifStyle(this)))
+        styles.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            Prefs.setNotifStyle(this, styleIds.entries.first { it.value == checkedId }.key)
+            settingsChanged()
+        }
+        val styleViews = if (Build.VERSION.SDK_INT >= 36) {
+            arrayOf(
+                space(8), styles,
+                hint("Native bar uses Android 16's progress style (5h only; weekly is in the title).")
+            )
+        } else emptyArray()
+
         col.addView(sectionTitle("Notification"))
         col.addView(card(
             modes,
+            *styleViews,
             hint("Smart shows it only when you're near a limit or on pace to hit one."),
             numberRow("Smart threshold", "%", Prefs.THRESHOLD),
             switchRow("Usage % in the status bar", null, Prefs.STATUS_NUMBER),
