@@ -225,7 +225,7 @@ object Notifier {
             style.setProgressPoints(listOf(Notification.ProgressStyle.Point(mark).setColor(pal.passed)))
         }
         b.setStyle(style)
-        if (ongoing) b.setRequestPromotedOngoing(true)
+        if (ongoing) b.addExtras(android.os.Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
         b.setShortCriticalText(Format.pct(s.fivePct))
     }
 
