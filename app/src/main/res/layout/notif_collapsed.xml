@@ -373,13 +373,26 @@
             android:textStyle="bold"
             android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
     </LinearLayout>
-    <TextView
-        android:id="@+id/c_pace"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textAppearance="@android:style/TextAppearance.Material.Notification"
-        android:visibility="gone" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/c_pace"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textAppearance="@android:style/TextAppearance.Material.Notification"
+            android:visibility="invisible" />
+        <Chronometer
+            android:id="@+id/c_age"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
+    </LinearLayout>
 </LinearLayout>

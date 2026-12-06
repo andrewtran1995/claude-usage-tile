@@ -402,4 +402,10 @@
         android:layout_height="wrap_content"
         android:textAppearance="@android:style/TextAppearance.Material.Notification"
         android:visibility="gone" />
+    <Chronometer
+        android:id="@+id/e_age"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
 </LinearLayout>

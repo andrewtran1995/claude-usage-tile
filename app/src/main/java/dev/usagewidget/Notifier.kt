@@ -81,6 +81,13 @@ object Notifier {
         return ((now - (reset - windowMs)).toFloat() / windowMs).coerceIn(0f, 1f)
     }
 
+    /** Live "Checked 05:23 ago" label, ticked by the system (the timer format itself is fixed). */
+    private fun RemoteViews.setAge(viewId: Int, s: UsageRepo.Snapshot, now: Long) {
+        val ageMs = (now - s.updatedAt).coerceAtLeast(0)
+        val label = if (s.status.isEmpty()) "Checked %s ago" else "Checked %s ago · ${s.status}"
+        setChronometer(viewId, SystemClock.elapsedRealtime() - ageMs, label, true)
+    }
+
     private fun id(c: Context, name: String) = c.resources.getIdentifier(name, "id", c.packageName)
 
     private fun RemoteViews.fillBlocks(
@@ -128,7 +135,8 @@ object Notifier {
             setTextColor(R.id.c7_pct, pal.textForPct(seven))
             setTextViewText(R.id.c_pace, pace.firstOrNull().orEmpty())
             setTextColor(R.id.c_pace, paceColor)
-            setViewVisibility(R.id.c_pace, if (pace.isEmpty()) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.c_pace, if (pace.isEmpty()) View.INVISIBLE else View.VISIBLE)
+            setAge(R.id.c_age, s, now)
         }
 
         val expanded = RemoteViews(c.packageName, R.layout.notif_expanded).apply {
@@ -152,6 +160,7 @@ object Notifier {
             setTextViewText(R.id.e_pace, pace.joinToString("\n"))
             setTextColor(R.id.e_pace, paceColor)
             setViewVisibility(R.id.e_pace, if (pace.isEmpty()) View.GONE else View.VISIBLE)
+            setAge(R.id.e_age, s, now)
         }
 
         val refresh = PendingIntent.getBroadcast(
@@ -172,8 +181,7 @@ object Notifier {
             // Fallbacks for surfaces that don't show custom views (lock screen, watches).
             .setContentTitle("5h ${Format.pct(s.fivePct)} · 7d ${Format.pct(s.sevenPct)}")
             .setContentText(pace.firstOrNull() ?: "5h resets ${Format.countdown(Insights.parse(s.fiveReset), now)}")
-            // Sits just before the header timer, so it reads "Updated · 05:23".
-            .setSubText(if (UsageRepo.refreshing) "Updating…" else if (s.status.isEmpty()) "Updated" else "${s.status} · updated")
+            .setSubText(if (UsageRepo.refreshing) "Updating…" else s.status.ifEmpty { null })
             .setContentIntent(open)
             .addAction(
                 Notification.Action.Builder(
@@ -182,15 +190,16 @@ object Notifier {
             )
             .setColor(pal.forPct(maxOf(five, seven)))
             .setOnlyAlertOnce(true)
-            // Header chronometer: the system counts up from the last refresh on its own.
-            .setWhen(if (s.updatedAt > 0) s.updatedAt else now)
-            .setUsesChronometer(s.updatedAt > 0)
-            .setShowWhen(s.updatedAt > 0)
+            .setShowWhen(false)
             .setOngoing(Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS)
             .setCategory(Notification.CATEGORY_STATUS)
         val ongoing = Prefs.notifMode(c) == Prefs.NotifMode.ALWAYS
         if (nativeStyle(c)) {
             applyNative(builder, s, pal, five, fiveElapsed, ongoing)
+            // No custom views in the native style, so the age lives in the header:
+            // "Claude Usage · Checked · 05:23" (the system timer follows the sub-text).
+            builder.setWhen(s.updatedAt).setUsesChronometer(true).setShowWhen(true)
+            builder.setSubText(if (UsageRepo.refreshing) "Updating…" else if (s.status.isEmpty()) "Checked" else "${s.status} · checked")
         } else {
             builder.setStyle(Notification.DecoratedCustomViewStyle())
                 .setCustomContentView(collapsed)
